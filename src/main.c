@@ -49,7 +49,12 @@ int main(void) {
 		if (rc == 0) {
 			// execute(args[0], args);
 			print_command_list(list);
-			
+//			Pipeline *pipelines = list->pipelines;
+//			int num = list->num_pipelines;
+
+//			for (int i = 0; i < num; i++) {
+//				execute_pipe(&pipelines[i]);
+//			}
 		} else if (rc > 0) {
 			waitpid(rc, NULL, 0);
 		} else {

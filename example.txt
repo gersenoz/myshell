@@ -1,0 +1,3 @@
+This is some example text
+Let's see if grep can find this
+Hello grep

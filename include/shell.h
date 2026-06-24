@@ -19,6 +19,6 @@ typedef struct {
 } CommandList;
 
 CommandList * parser(char *input);
-void execute(char *command, char**args);
+void execute_pipe(Pipeline *pipeline);
 
 #endif

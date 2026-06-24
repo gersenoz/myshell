@@ -3,7 +3,7 @@
 #include <string.h>
 #include "shell.h"
 
-
+/*
 CommandList *parser(char *input) {
 	CommandList *list = malloc(sizeof(CommandList));
 	list->pipelines = malloc(sizeof(Pipeline) * 50);
@@ -39,6 +39,88 @@ CommandList *parser(char *input) {
 		token = strtok_r(NULL, ";", &saveptr);
 	}
 	list->num_pipelines = i;
+	return list;
+}
+*/
+
+CommandList *parser(char *input) {
+	CommandList *list = malloc(sizeof(CommandList));
+	list->pipelines = malloc(sizeof(Pipeline) * 50);
+	Pipeline *pipeline = &list->pipelines[0];
+	pipeline->commands = malloc(sizeof(Command) * 50);
+	Command *command = &pipeline->commands[0];
+	command->args = malloc(sizeof(char *) * 50);
+
+	int num_pipes = 1;
+	int num_cmds = 1;
+	int num_args = 0;
+	int len = strlen(input);
+	int i = 0;
+
+	while (i < len) {
+		while (i < len && input[i] == ' ') {
+			i++;	
+		}
+		if (i >= len) {
+			break;
+		}
+
+		if (strchr(";|", input[i]) && num_args == 0) {
+			fprintf(stderr, "bash: syntax error near unexpected token: %c\n", input[i]);
+		}
+
+		char c;
+		int in_quote = 0;
+		char quote_char = 0;
+		char buf[500];
+		int k = 0;
+
+		while (i < len) {
+			c = input[i];
+			if (in_quote) {
+				if (quote_char == c) {
+					in_quote = 0;
+
+				} else {
+					buf[k++] = c;
+				}
+			} else {
+				if (c == '"' || c == '\'') {
+					in_quote = 1;
+					quote_char = c;
+				} else if (strchr(" |;", c) != NULL) {
+					i++;	
+					break;
+				} else {
+					buf[k++] = c;
+				}
+			}
+			i++;
+		}
+		buf[k] = '\0';
+		if (k > 0) {
+			command->args[num_args++] = strdup(buf);
+			command->argc = num_args;
+		}
+		
+		if (c == ';') {
+			pipeline->num_commands = num_cmds;
+
+			pipeline = &list->pipelines[num_pipes++];
+			pipeline->commands = malloc(sizeof(Command) * 50);
+			command = &pipeline->commands[0];
+			command->args = malloc(sizeof(char *) * 50);
+			num_cmds = 1;
+			num_args = 0;
+		} else if (c == '|') {
+			command = &pipeline->commands[num_cmds++];
+			command->args = malloc(sizeof(char *) * 50);
+			num_args = 0;
+		}
+
+	}
+	pipeline->num_commands = num_cmds;
+	list->num_pipelines = num_pipes;
 	return list;
 }
 
