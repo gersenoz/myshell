@@ -2,6 +2,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <stddef.h>
 #include <sys/wait.h>
 #include "shell.h"
 
@@ -47,8 +48,8 @@ int main(void) {
 		int rc = fork();
 		
 		if (rc == 0) {
-			// execute(args[0], args);
-			print_command_list(list);
+			execute(list);
+//			print_command_list(list);
 //			Pipeline *pipelines = list->pipelines;
 //			int num = list->num_pipelines;
 

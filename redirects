@@ -1,0 +1,15 @@
+> file       redirect stdout to file (overwrite/truncate)
+>> file      redirect stdout to file (append)
+< file       redirect stdin to read from file
+<< WORD      here-document: feed lines until WORD is seen as input
+<<< string   here-string: feed a single string as stdin (bash extension)
+2> file      redirect stderr to file
+2>> file     redirect stderr to file, appending
+1> file      redirect stdout (the 1 is the default, so same as >)
+n> file      redirect file descriptor n to file
+2>&1         redirect stderr to wherever stdout currently goes
+1>&2         redirect stdout to wherever stderr currently goes
+n>&m         make fd n point to the same place as fd m
+&> file      redirect both stdout and stderr to file (bash shorthand)
+&>> file     same, but appending (bash)
+>& file      another form of redirecting both (csh-style, works in bash)

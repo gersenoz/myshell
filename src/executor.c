@@ -3,8 +3,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <stddef.h>
 #include "shell.h"
 #include <sys/wait.h>
+
 
 void execute_pipe(Pipeline *pipeline) {
 	Command *cmds = pipeline->commands;
@@ -45,5 +47,15 @@ void execute_pipe(Pipeline *pipeline) {
 	
 	for (int i = 0; i < num_commands; i++) {
 		wait(NULL);
+	}
+}
+
+void execute(CommandList *list) {
+	int i = 0;
+	Pipeline *pipelines = list->pipelines;
+	int num_pipes = list->num_pipelines;
+
+	for (int i = 0; i < num_pipes; i++) {
+		execute_pipe(&pipelines[0]);
 	}
 }

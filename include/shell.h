@@ -1,12 +1,35 @@
 #ifndef SHELL_H
 #define SHELL_H
 
+#include <stdbool.h>
+
 typedef struct {
 	int argc;
 	char **args;
-	char *infile;
-	char *outfile;
+	Redirect *redirects;
+	int num_redir;
 } Command;
+
+typedef enum {
+	DEST_FILE,
+	DEST_FD
+} DestType;
+
+typedef enum {
+	READ,
+	WRITE
+} RedirectionType
+
+typedef struct {
+	int source;
+	bool append;
+	DestType dest_type;
+	RedirectionType redir_type;
+	union {
+		char *filename;
+		int fd;
+	} dest;
+} Redirect;
 
 typedef struct {
 	Command *commands;
@@ -18,7 +41,7 @@ typedef struct {
 	int num_pipelines;
 } CommandList;
 
-CommandList * parser(char *input);
-void execute_pipe(Pipeline *pipeline);
+CommandList *parser(char *input);
+void execute(CommandList *list);
 
 #endif
