@@ -3,14 +3,16 @@
 #include <string.h>
 #include <stddef.h>
 #include <stdbool.h>
+#include <ctype.h>
 #include "shell.h"
 
 #define MAX_LEN 1024
+#define MAX_TOKEN_LEN 500
 
 typedef struct {
 	const char *input;
 	size_t pos;
-	size_t len;
+	const size_t len;
 } Lexer;
 
 typedef enum {
@@ -18,6 +20,11 @@ typedef enum {
 	PARSE_OK,
 	PARSE_ERROR 
 } ParseResult;
+
+ParseResult parse_command(Lexer *lexer, Command *command);
+ParseResult parse_redirect(Lexer *lexer, Command *command);
+ParseResult parse_token(Lexer *lexer, char *buf);
+ParseResult parse_fd(Lexer *lexer, int *fd);
 
 /*
 CommandList *parser(char *input) {
@@ -66,6 +73,7 @@ CommandList *parser(char *input) {
 	pipeline->commands = malloc(sizeof(Command) * 50);
 	Command *command = &pipeline->commands[0];
 	command->args = malloc(sizeof(char *) * 50);
+	command->redirects = malloc(sizeof(Redirect) * 50);
 
 
 	int num_pipes = 1;
@@ -78,8 +86,16 @@ CommandList *parser(char *input) {
 		.len = strlen(input)
 	};
 
-	while (lexer.pos < len) {
-		ParseResult res = parse_command(&input, &buf, &c, &i);
+	while (lexer.pos < lexer.len) {
+		ParseResult res = parse_command(&lexer, command);
+
+		if (res == PARSE_ERROR) {
+			return NULL;
+		} else if (res == PARSE_NONE) {
+			break;
+		}
+
+		char c = lexer.input[lexer.pos];
 
 		if (c == ';') {
 			pipeline->num_commands = num_cmds;
@@ -95,6 +111,7 @@ CommandList *parser(char *input) {
 			command->args = malloc(sizeof(char *) * 50);
 			num_args = 0;
 		}
+		lexer.pos++;
 	}
 	pipeline->num_commands = num_cmds;
 	list->num_pipelines = num_pipes;
@@ -102,47 +119,56 @@ CommandList *parser(char *input) {
 }
 
 ParseResult parse_command(Lexer *lexer, Command *command) {
-	char c;
-	Redirects *redirects = malloc(sizeof(Redirects));
+	const char *input = lexer->input;
+	size_t *pos = &lexer->pos;	
+	size_t len = lexer->len;
 
-	while (input[*i] != '\0') {
-		char c = input[*i];
+	while (input[*pos] != '\0') {
 
-		while (c == ' ' && pos < len) {
-			pos++;
+		while (input[*pos] == ' ' && *pos < len) {
+			(*pos)++;
 		} 
-		if (pos >= len) {
-			return PARSE_NONE;
-		}
 
+		if (*pos >= len) {
+			return (command->argc == 0) ? PARSE_NONE : PARSE_OK;
+		}
+		
+		char c = input[*pos];
+		
 		if (strchr("|;", c) != NULL) {
+			if (command->argc == 0) {
+				fprintf(stderr, "myshell: syntax error near unexpected token: %c\n", input[c]);
+				return PARSE_ERROR;
+			}
 			return PARSE_OK;
 		}
 
-		int rc = parse_redirect(lexer, redirects);
-		if (rc == 0) {
-			char buf[500];
-			rc = parse_token(input, buf, &i);
-			if (k > 0) {
-				command->args[num_args++] = strdup(buf);
-				command->argc = num_args;
+		ParseResult rc = parse_redirect(lexer, command);
+		if (rc == PARSE_ERROR) {
+			return PARSE_ERROR;
+		}
+		if (rc == PARSE_NONE) {
+			char buf[MAX_TOKEN_LEN];
+			ParseResult arg_rc = parse_token(lexer, buf);
+			if (arg_rc == PARSE_ERROR) return PARSE_ERROR;
+			if (arg_rc == PARSE_OK) {
+				command->args[command->argc++] = strdup(buf);
 			}
 		}
-		
-		return rc;
 	}
+	return (command->argc == 0) ? PARSE_NONE : PARSE_OK;
 }
 
-ParseResult parse_fd(Lexer *lexer, int *fd, int *offset) {
-	char *input = lexer->input;
-	char c = input[lexer->pos + *offset];
+ParseResult parse_fd(Lexer *lexer, int *fd) {
+	const char *input = lexer->input;
+	char c = input[lexer->pos];
 	int k = 0;
 
 	if (isdigit((unsigned char)c)) {
 		char buf[11];
 
-		while (k < 10 && isdigit((unsigned char)input[lexer->pos + *offset + k])) {
-			buf[k] = input[lexer->pos + *offset + k];
+		while (k < 10 && isdigit((unsigned char)input[lexer->pos + k])) {
+			buf[k] = input[lexer->pos + k];
 			k++;
 		}
 		buf[k] = '\0';
@@ -152,7 +178,7 @@ ParseResult parse_fd(Lexer *lexer, int *fd, int *offset) {
 			return PARSE_ERROR;
 		}
 
-		*offset += k;
+		lexer->pos += k;
 		return PARSE_OK;
 	} else {
 		return PARSE_NONE;
@@ -160,46 +186,74 @@ ParseResult parse_fd(Lexer *lexer, int *fd, int *offset) {
 }
 
 ParseResult parse_redirect(Lexer *lexer, Command *cmd) {
-	char *input = lexer->input;
+	const char *input = lexer->input;
 	char c = input[lexer->pos];
 	if (!isdigit((unsigned char)c) && (strchr("<>&", c) == NULL)) {
 		return PARSE_NONE;
 	}
 
 	int source;
-	int offset = 0;
-	Redirect *redirect = &cmd->redirect[cmd->num_redir];
+	size_t *pos = &lexer->pos;
+	size_t saved_pos = *pos;
+	
+	ParseResult src_rc = parse_fd(lexer, &source);
+	
+	if (src_rc == PARSE_ERROR) {
+		*pos = saved_pos;
+		return src_rc;
+	}	
 
-	ParseResult src_rc = parse_fd(lexer, &source, &offset);
-	
-	if (src_rc == PARSE_ERROR) return src_rc;
-	
-	if (strncmp(">>", &input[lexer->pos + offset], 2) == 0) {
+	/*
+	bool is_redir_shorthand = strncmp("&>", &input[*pos], 2) == 0 || strncmp(">&", &input[*pos], 2) == 0;
+	if (is_redir_shorthand && src_rc == PARSE_NONE) {
+		Redirect *stdout_redir = &cmd->redirects[cmd->num_redir];
+		Redirect *stderr_redir = &cmd->redirects[cmd->num_redir];
+		*pos += 2;
+		stdout_redir->append = 0;	
+		stderr_redir->append = 0;	
+		stdout_redir->redir_type = WRITE;	
+		stderr_redir->redir_type = WRITE;	
+		char buf[500];
+		ParseResult arg_rc = parse_token(lexer, buf);
+		if (arg_rc == PARSE_ERROR) {
+			return arg_rc;
+		} else if (arg_rc == PARSE_OK) {
+			stdout_redir->dest_type = DEST_FILE;
+			stderr_redir->dest_type = DEST_FILE;
+			stdout_redir->dest.filename = strdup(buf);
+			stderr_redir->dest.filename = strdup(buf);
+		}
+
+	}
+	*/
+
+	Redirect *redirect = &cmd->redirects[cmd->num_redir];
+	*redirect = (Redirect){0};
+	if (strncmp(">>", &input[*pos], 2) == 0) {
 		redirect->source = (src_rc == PARSE_OK) ? source : 1;
-		offset += 2;		
+		*pos += 2;		
 		redirect->append = 1;
 		redirect->redir_type = WRITE;
-	} else if (strncmp(">", &input[lexer->pos + offset], 1) == 0) {
+	} else if (strncmp(">", &input[*pos], 1) == 0) {
 		redirect->source = (src_rc == PARSE_OK) ? source : 1;
-		offset += 1;
+		*pos += 1;
 		redirect->append = 0;
 		redirect->redir_type = WRITE;
-	} else if (strncmp("<", &input[lexer->pos + offset], 1) == 0) {
+	} else if (strncmp("<", &input[*pos], 1) == 0) {
 		redirect->source = (src_rc == PARSE_OK) ? source : 0;
-		offset += 1;
+		*pos += 1;
 		redirect->redir_type = READ;
 	} else {
+		*pos = saved_pos;
 		return PARSE_NONE;
 	}
 
-	bool has_ampersand = input[lexer->pos + offset] == '&';
-	lexer->pos += offset;
+	bool has_ampersand = input[*pos] == '&';
 
 	if (has_ampersand) {
-		lexer->pos += 1;
+		*pos += 1;
 		int dest;
-		int dest_off = 0;
-		ParseResult dest_rc = parse_fd(lexer, &dest, &dest_off);
+		ParseResult dest_rc = parse_fd(lexer, &dest);
 		if (dest_rc == PARSE_ERROR) {
 			return dest_rc;
 		} else if (dest_rc == PARSE_NONE) {
@@ -209,7 +263,6 @@ ParseResult parse_redirect(Lexer *lexer, Command *cmd) {
 			redirect->dest_type = DEST_FD;
 			redirect->dest.fd = dest;
 		}
-		lexer->pos += dest_off;
 	} else {
 		char buf[500];
 		ParseResult arg_rc = parse_token(lexer, buf);
@@ -231,20 +284,17 @@ ParseResult parse_token(Lexer *lexer, char *buf) {
 	int k = 0;
 	char c;
 
-	int pos = lexer->pos;
-	int len = lexer->len;
 
-	while (input[pos] == ' ' && pos < len) {
-		pos++;
+	const char *input = lexer->input;
+	size_t *pos = &lexer->pos;
+	const size_t len = lexer->len;
+
+	while (input[*pos] == ' ' && *pos < len) {
+		(*pos)++;
 	}
 
-	if (strchr("<>&;|", input[pos]) && num_args == 0) {
-		fprintf(stderr, "bash: syntax error near unexpected token: %c\n", input[i]);
-		return PARSE_ERROR;
-	}
-
-	while (pos < len) {
-		c = input[pos];
+	while (*pos < len) {
+		c = input[*pos];
 		if (in_quote) {
 			if (quote_char == c) {
 				in_quote = 0;
@@ -254,22 +304,23 @@ ParseResult parse_token(Lexer *lexer, char *buf) {
 		} else {
 			if (c == '"' || c == '\'') {
 				in_quote = 1;
-				quote_char = *c;
+				quote_char = c;
 			} else if (strchr(" |;", c) != NULL) {
-				(*i)++;	
+				(*pos)++;	
+				buf[k] = '\0';
 				return PARSE_OK;
 			} else {
 				buf[k++] = c;
 			}
 		}
-		pos++;
+		(*pos)++;
 	}
 	buf[k] = '\0';
 
-	while (input[pos] == ' ' && pos < len) {
-		pos++;
+	while (input[*pos] == ' ' && *pos < len) {
+		(*pos)++;
 	}
-
+	return PARSE_OK;
 }
 /*
 void parse(char *input, char **args, char splitter) {

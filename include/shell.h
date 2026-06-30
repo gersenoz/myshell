@@ -3,13 +3,6 @@
 
 #include <stdbool.h>
 
-typedef struct {
-	int argc;
-	char **args;
-	Redirect *redirects;
-	int num_redir;
-} Command;
-
 typedef enum {
 	DEST_FILE,
 	DEST_FD
@@ -18,7 +11,7 @@ typedef enum {
 typedef enum {
 	READ,
 	WRITE
-} RedirectionType
+} RedirectionType;
 
 typedef struct {
 	int source;
@@ -30,6 +23,13 @@ typedef struct {
 		int fd;
 	} dest;
 } Redirect;
+
+typedef struct {
+	int argc;
+	char **args;
+	Redirect *redirects;
+	int num_redir;
+} Command;
 
 typedef struct {
 	Command *commands;
